@@ -3,58 +3,128 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GT3 Browser Sim (992 GT3 R)</title>
+  <title>GT3 Spec Racing - Porsche 992 GT3 R</title>
   <style>
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
-    body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; color: #fff; }
-    #hud {
-      position: fixed; top: 12px; left: 12px; z-index: 10;
-      background: rgba(0, 0, 0, 0.65); padding: 10px 14px; border-radius: 8px;
-      font-size: 13px; line-height: 1.5; pointer-events: none;
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #0b0e14; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff;
     }
-    .speed { font-size: 28px; font-weight: bold; color: #4ef2a1; }
-    .controls {
-      position: fixed; bottom: 16px; left: 16px; right: 16px; z-index: 10;
-      display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+    #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+    /* ローディング画面 */
+    #loader {
+      position: fixed; inset: 0; z-index: 100;
+      background: radial-gradient(circle at center, #1b2230 0%, #090b10 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: opacity 0.4s ease;
     }
-    .pad { display: flex; gap: 10px; pointer-events: auto; }
-    button.ctrl-btn {
-      width: 68px; height: 68px; border-radius: 14px;
-      border: 1px solid rgba(255,255,255,0.25);
-      background: rgba(25, 25, 30, 0.75); color: #fff;
-      font-size: 15px; font-weight: bold;
+    #loader h1 { font-size: 24px; letter-spacing: 3px; margin-bottom: 8px; font-weight: 800; }
+    #loader p { color: #8fa1b3; font-size: 14px; margin: 4px 0; }
+    .bar-wrap { width: 260px; height: 6px; background: #222a38; border-radius: 3px; overflow: hidden; margin-top: 14px; }
+    #bar { width: 0%; height: 100%; background: #e62e2d; transition: width 0.2s; }
+
+    /* 上部タイム・メニューHUD */
+    #top-hud {
+      position: fixed; top: 12px; left: 16px; right: 16px; z-index: 10;
+      display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
     }
-    button.ctrl-btn:active { background: rgba(78, 242, 161, 0.35); }
-    #status { margin-top: 4px; font-size: 11px; color: #bbb; }
+    .panel {
+      background: rgba(12, 16, 24, 0.72); backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px 14px;
+    }
+    .label { font-size: 10px; color: #9aa8b8; letter-spacing: 1px; text-transform: uppercase; }
+    .val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .btn-group { pointer-events: auto; display: flex; gap: 8px; }
+    button.hud-btn {
+      background: rgba(20, 26, 38, 0.85); color: #fff; border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 600;
+    }
+    button.hud-btn:active { background: #e62e2d; }
+
+    /* 中央下メーター（GT風タコメーター＆スピード） */
+    #cluster {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(10, 14, 22, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.15); border-radius: 12px;
+      padding: 10px 20px; min-width: 270px; text-align: center; pointer-events: none;
+    }
+    #rpm-bar-bg { width: 100%; height: 8px; background: #1f2633; border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
+    #rpm-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #2ecc71 0%, #f1c40f 70%, #e74c3c 92%); }
+    .cluster-main { display: flex; justify-content: space-around; align-items: baseline; }
+    #gear { font-size: 34px; font-weight: 900; color: #ff3b30; width: 44px; }
+    #speed { font-size: 42px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+    .unit { font-size: 12px; color: #9aa8b8; margin-left: 4px; }
+    #telemetry { font-size: 11px; color: #8fa1b3; margin-top: 6px; display: flex; justify-content: space-between; }
+
+    /* iPad用タッチコントローラー */
+    .touch-zone { position: fixed; bottom: 20px; z-index: 20; display: flex; gap: 14px; }
+    #left-controls { left: 20px; }
+    #right-controls { right: 20px; align-items: flex-end; }
+    .ctrl-btn {
+      width: 78px; height: 78px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; font-weight: 700; color: rgba(255,255,255,0.85);
+      touch-action: none;
+    }
+    .ctrl-btn.active { background: rgba(230, 46, 45, 0.55); border-color: #ff5252; transform: scale(0.95); }
+    .pedal-brake { width: 74px; height: 95px; border-radius: 14px; border-color: rgba(255, 80, 80, 0.5); }
+    .pedal-gas { width: 78px; height: 125px; border-radius: 14px; border-color: rgba(80, 220, 120, 0.5); }
   </style>
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
       }
     }
   </script>
 </head>
 <body>
-  <div id="hud">
-    <div><span class="speed" id="speed">0</span> km/h <span id="gear" style="margin-left:8px;color:#ffd166;">N</span></div>
-    <div id="surface">SURFACE: ASPHALT</div>
-    <div id="lap">LAP: 1 | TIME: 00.00s | BEST: --.--s</div>
-    <div id="status">Loading 992 GT3 R...</div>
+  <div id="loader">
+    <h1>PORSCHE 992 GT3 R</h1>
+    <p id="load-status">車両データ・サーキットを構築中...</p>
+    <div class="bar-wrap"><div id="bar"></div></div>
   </div>
 
-  <div class="controls">
-    <div class="pad">
-      <button class="ctrl-btn" id="btn-left">◀</button>
-      <button class="ctrl-btn" id="btn-right">▶</button>
+  <div id="canvas-container"></div>
+
+  <div id="top-hud">
+    <div class="panel">
+      <div class="label">LAP TIME / BEST</div>
+      <div class="val"><span id="lap-time">00:00.00</span> <span style="font-size:13px;color:#8fa1b3">/ <span id="best-time">--:--.--</span></span></div>
     </div>
-    <div class="pad">
-      <button class="ctrl-btn" id="btn-brake">BRK</button>
-      <button class="ctrl-btn" id="btn-throttle">ACC</button>
+    <div class="btn-group">
+      <button class="hud-btn" id="btn-cam">視点切替</button>
+      <button class="hud-btn" id="btn-reset">コース復帰</button>
     </div>
   </div>
 
-  <script type="module" src="./game.js"></script>
+  <div id="cluster">
+    <div id="rpm-bar-bg"><div id="rpm-bar"></div></div>
+    <div class="cluster-main">
+      <div><span class="label">GEAR</span><div id="gear">N</div></div>
+      <div><span id="speed">0</span><span class="unit">km/h</span></div>
+      <div><span class="label">RPM</span><div id="rpm-val" style="font-size:18px;font-weight:700;">1200</div></div>
+    </div>
+    <div id="telemetry">
+      <span id="g-force">G: 0.00 Lat / 0.00 Lon</span>
+      <span id="assist-status">TCS: ON | ABS: ON</span>
+    </div>
+  </div>
+
+  <div class="touch-zone" id="left-controls">
+    <div class="ctrl-btn" id="btn-left">◀</div>
+    <div class="ctrl-btn" id="btn-right">▶</div>
+  </div>
+
+  <div class="touch-zone" id="right-controls">
+    <div class="ctrl-btn pedal-brake" id="btn-brake">BRAKE</div>
+    <div class="ctrl-btn pedal-gas" id="btn-gas">ACCEL</div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
 </body>
 </html>
