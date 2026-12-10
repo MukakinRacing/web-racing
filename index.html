@@ -1,316 +1,531 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
-    <title>web_racing</title>
-    
-    <!-- 必要なライブラリの読み込み -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script src="https://unpkg.com/meshoptimizer@0.21.0/meshopt_decoder.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>GT 3D Physics Sim</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  body, html {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background-color: #87CEEB; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #fff;
+  }
+  #canvas-container { width: 100%; height: 100%; display: block; }
 
-    <style>
-        html, body { 
-            margin: 0; 
-            overflow: hidden; 
-            background: #0a0a0a; 
-            font-family: sans-serif; 
-            user-select: none; 
-            -webkit-user-select: none; 
-            touch-action: none; 
-        }
-        #game-canvas { 
-            width: 100vw; 
-            height: 100vh; 
-            display: block; 
-        }
-        #loading { 
-            position: fixed; 
-            top: 50%; 
-            left: 50%; 
-            transform: translate(-50%, -50%); 
-            color: white; 
-            font-size: 24px; 
-            z-index: 10;
-            font-family: monospace;
-            text-shadow: 1px 1px 4px rgba(0,0,0,0.4);
-        }
+  /* HUD（GT風テレメトリー表示） */
+  #hud {
+    position: absolute; top: 15px; left: 20px; right: 20px;
+    display: flex; justify-content: space-between; pointer-events: none;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.8); z-index: 10;
+  }
+  .telemetry-box {
+    background: rgba(15, 18, 24, 0.75); padding: 10px 16px;
+    border-radius: 6px; border-left: 4px solid #e60012;
+    backdrop-filter: blur(4px);
+  }
+  .speed-val { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 13px; color: #bbb; margin-left: 4px; }
+  .sub-info { font-size: 12px; color: #ddd; margin-top: 3px; letter-spacing: 0.5px; }
 
-        @keyframes placeholder-dots {
-            0% { content: ''; }
-            33% { content: '.'; }
-            66% { content: '..'; }
-            100% { content: '...'; }
-        }
-        .dots::after {
-            content: '';
-            animation: placeholder-dots 1.5s infinite steps(1);
-        }
-
-        .ui-btn {
-            position: absolute; 
-            width: 90px; 
-            height: 90px; 
-            background: rgba(255, 255, 255, 0.25);
-            border: 2px solid rgba(255, 255, 255, 0.5); 
-            border-radius: 50%; 
-            color: #333;
-            font-size: 32px; 
-            font-weight: bold; 
-            display: flex; 
-            align-items: center; 
-            justify-content: center;
-            touch-action: none; 
-            z-index: 5;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
-        }
-        .ui-btn:active { 
-            background: rgba(255, 255, 255, 0.5); 
-        }
-        #btn-left { bottom: 40px; left: 40px; }
-        #btn-right { bottom: 40px; left: 160px; }
-        #btn-accel { 
-            bottom: 140px; 
-            right: 50px; 
-            background: rgba(0, 255, 100, 0.4); 
-            border-color: rgba(0, 255, 100, 0.6); 
-            color: white;
-        }
-        #btn-brake { 
-            bottom: 30px; 
-            right: 50px; 
-            background: rgba(255, 50, 50, 0.4); 
-            border-color: rgba(255, 50, 50, 0.6); 
-            color: white;
-        }
-
-        #hud { 
-            position: absolute; 
-            top: 20px; 
-            left: 20px; 
-            color: #222; 
-            font-size: 24px; 
-            font-family: monospace; 
-            z-index: 5; 
-            text-shadow: 1px 1px 2px rgba(255,255,255,0.8);
-        }
-    </style>
+  /* タッチ操作UI（iPad横画面最適化） */
+  .controls {
+    position: absolute; bottom: 20px; width: 100%;
+    display: flex; justify-content: space-between; padding: 0 25px;
+    pointer-events: none; z-index: 10;
+  }
+  .control-group { display: flex; gap: 15px; pointer-events: auto; }
+  .btn {
+    width: 85px; height: 85px; border-radius: 50%;
+    background: rgba(20, 20, 25, 0.45);
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    color: white; font-size: 18px; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px); touch-action: manipulation;
+  }
+  .btn:active, .btn.active { background: rgba(255, 255, 255, 0.45); transform: scale(0.95); }
+  .btn-gas { border-color: #2ecc71; height: 110px; border-radius: 14px; width: 75px; }
+  .btn-brake { border-color: #e74c3c; height: 85px; border-radius: 14px; width: 75px; align-self: flex-end; }
+</style>
+<!-- Three.js ライブラリ読み込み -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
 
-    <div id="loading">Loading<span class="dots"></span></div>
+<div id="hud">
+  <div class="telemetry-box">
+    <div><span id="speed" class="speed-val">0</span><span class="unit">km/h</span></div>
+    <div class="sub-info">GEAR: <span id="gear" style="color:#f1c40f;font-weight:bold;">1</span> | RPM: <span id="rpm">1000</span></div>
+    <div class="sub-info">TIRE LOAD: <span id="gripStatus">NEUTRAL</span></div>
+  </div>
+  <div class="telemetry-box" style="border-left-color: #3498db; text-align: right;">
+    <div class="sub-info">LAP TIME</div>
+    <div id="lapTime" class="speed-val" style="font-size: 24px;">00:00.00</div>
+    <div class="sub-info">BEST: <span id="bestTime">--:--.--</span></div>
+  </div>
+</div>
 
-    <div id="hud">
-        <div style="color: #ff3300; font-weight: bold;">911 GT3 R</div>
-        <div><span id="speed">0</span> km/h</div>
-    </div>
+<div id="canvas-container"></div>
 
-    <button class="ui-btn" id="btn-left">←</button>
-    <button class="ui-btn" id="btn-right">→</button>
-    <button class="ui-btn" id="btn-accel">▲</button>
-    <button class="ui-btn" id="btn-brake">▼</button>
+<div class="controls">
+  <div class="control-group">
+    <div class="btn" id="btnLeft">◀</div>
+    <div class="btn" id="btnRight">▶</div>
+  </div>
+  <div class="control-group">
+    <div class="btn btn-brake" id="btnBrake">BRAKE</div>
+    <div class="btn btn-gas" id="btnGas">GAS</div>
+  </div>
+</div>
 
-    <canvas id="game-canvas"></canvas>
+<script>
+// --- 1. Three.js 3Dシーン初期設定 ---
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x88bbee);
+scene.fog = new THREE.FogExp2(0x88bbee, 0.0012); // 遠景の霞（奥行き感）
 
-    <script>
-        const canvas = document.getElementById('game-canvas');
-        const scene = new THREE.Scene();
-        
-        scene.background = new THREE.Color(0x87ceeb);
-        scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1500);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // iPad第7世代向けに負荷最適化
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+container.appendChild(renderer.domElement);
 
-        // 📷 修正: 深度バッファの精度を劇的に向上させチカチカを防止するため、nearを0.5、farを1000に変更
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1000);
-        
-        const renderer = new THREE.WebGLRenderer({ 
-            canvas: canvas, 
-            antialias: true
-        });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
 
-        renderer.outputEncoding = THREE.sRGBEncoding;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.2;
+// ライティング（太陽光＋環境光）
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b5e2b, 0.75);
+scene.add(hemiLight);
 
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
-        hemiLight.position.set(0, 20, 0);
-        scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xfff5e4, 0.9);
+dirLight.position.set(150, 300, 100);
+dirLight.castShadow = true;
+dirLight.shadow.camera.top = 250;
+dirLight.shadow.camera.bottom = -250;
+dirLight.shadow.camera.left = -250;
+dirLight.shadow.camera.right = 250;
+dirLight.shadow.mapSize.width = 1024;
+dirLight.shadow.mapSize.height = 1024;
+scene.add(dirLight);
 
-        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight1.position.set(20, 40, 20);
-        scene.add(dirLight1);
+// --- 2. サーキットコースの3D生成 ---
+// 広大な芝生（ランオフエリア）
+const groundGeo = new THREE.PlaneGeometry(4000, 4000);
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x3a6b35 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
 
-        const dirLight2 = new THREE.DirectionalLight(0xffeebb, 0.3);
-        dirLight2.position.set(-20, 20, -20);
-        scene.add(dirLight2);
+// サーキットのコース形状（3D空間上の曲線）
+const rawPoints = [
+  new THREE.Vector3(-180, 0, -220),
+  new THREE.Vector3(180, 0, -220),   // ホームストレート
+  new THREE.Vector3(340, 0, -160),
+  new THREE.Vector3(380, 0, -20),    // 1コーナー（高速右）
+  new THREE.Vector3(260, 0, 90),
+  new THREE.Vector3(100, 0, 60),     // インフィールドS字
+  new THREE.Vector3(40, 0, 160),
+  new THREE.Vector3(160, 0, 280),
+  new THREE.Vector3(320, 0, 310),
+  new THREE.Vector3(280, 0, 450),    // ヘアピン
+  new THREE.Vector3(-60, 0, 430),
+  new THREE.Vector3(-250, 0, 340),   // バックストレート
+  new THREE.Vector3(-370, 0, 150),
+  new THREE.Vector3(-320, 0, -80),   // シケイン風セクション
+  new THREE.Vector3(-290, 0, -190)
+];
+const trackCurve = new THREE.CatmullRomCurve3(rawPoints, true);
+const trackSamplePoints = trackCurve.getSpacedPoints(400);
+const trackWidth = 26; // コース幅（メートル換算）
 
-        let carSpeed = 0;
-        let carAngle = 0;
+// コース路面と縁石のメッシュ作成
+function buildTrackMesh() {
+  const divisions = 400;
+  const roadVerts = [];
+  const curbVerts = [];
+  const curbColors = [];
 
-        const MAX_SPEED = 0.8;
-        const ACCEL = 0.012;
-        const BRAKE = 0.025;
-        const FRICTION = 0.005;
-        const TURN_SPEED = 0.025;
+  for (let i = 0; i <= divisions; i++) {
+    const t = i / divisions;
+    const pt = trackCurve.getPointAt(t);
+    const tangent = trackCurve.getTangentAt(t).normalize();
+    const normal = new THREE.Vector3(-tangent.z, 0, tangent.x); // 横方向ベクトル
 
-        let camAngleX = 0;
-        let camAngleY = 2; 
-        let isDragging = false;
-        let prevX = 0;
-        let prevY = 0;
+    // アスファルト幅
+    const leftEdge = pt.clone().addScaledVector(normal, trackWidth / 2);
+    const rightEdge = pt.clone().addScaledVector(normal, -trackWidth / 2);
+    roadVerts.push(leftEdge.x, 0.05, leftEdge.z);
+    roadVerts.push(rightEdge.x, 0.05, rightEdge.z);
 
-        document.addEventListener('pointerdown', (e) => {
-            if (e.target.tagName === 'BUTTON') return;
-            isDragging = true;
-            prevX = e.clientX;
-            prevY = e.clientY;
-        });
-        document.addEventListener('pointermove', (e) => {
-            if (isDragging) {
-                camAngleX -= (e.clientX - prevX) * 0.01; 
-                camAngleY += (e.clientY - prevY) * 0.01; 
-                if (camAngleY < 0.1) camAngleY = 0.1;
-                if (camAngleY > 5) camAngleY = 5;
-                prevX = e.clientX;
-                prevY = e.clientY;
-            }
-        });
-        document.addEventListener('pointerup', () => {
-            isDragging = false;
-        });
+    // 縁石（外側）
+    const outerLeft = pt.clone().addScaledVector(normal, trackWidth / 2 + 1.8);
+    const outerRight = pt.clone().addScaledVector(normal, -trackWidth / 2 - 1.8);
+    curbVerts.push(outerLeft.x, 0.03, outerLeft.z);
+    curbVerts.push(outerRight.x, 0.03, outerRight.z);
 
-        const controls = { left: false, right: false, accel: false, brake: false };
+    // 赤白のゼブラパターン
+    const isRed = Math.floor(i / 4) % 2 === 0;
+    const c = isRed ? new THREE.Color(0xd63031) : new THREE.Color(0xf5f6fa);
+    curbColors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+  }
 
-        const setupButton = (id, action) => {
-            const btn = document.getElementById(id);
-            btn.addEventListener('pointerdown', () => { controls[action] = true; });
-            btn.addEventListener('pointerup', () => { controls[action] = false; });
-            btn.addEventListener('pointerleave', () => { controls[action] = false; });
-        };
-        setupButton('btn-left', 'left');
-        setupButton('btn-right', 'right');
-        setupButton('btn-accel', 'accel');
-        setupButton('btn-brake', 'brake');
+  const indices = [];
+  for (let i = 0; i < divisions; i++) {
+    const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+    indices.push(a, b, c, b, d, c);
+  }
 
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'ArrowUp' || e.key === 'w') controls.accel = true;
-            if (e.key === 'ArrowDown' || e.key === 's') controls.brake = true;
-            if (e.key === 'ArrowLeft' || e.key === 'a') controls.left = true;
-            if (e.key === 'ArrowRight' || e.key === 'd') controls.right = true;
-        });
-        window.addEventListener('keyup', (e) => {
-            if (e.key === 'ArrowUp' || e.key === 'w') controls.accel = false;
-            if (e.key === 'ArrowDown' || e.key === 's') controls.brake = false;
-            if (e.key === 'ArrowLeft' || e.key === 'a') controls.left = false;
-            if (e.key === 'ArrowRight' || e.key === 'd') controls.right = false;
-        });
+  // アスファルト生成
+  const roadGeo = new THREE.BufferGeometry();
+  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadVerts, 3));
+  roadGeo.setIndex(indices);
+  roadGeo.computeVertexNormals();
+  const roadMat = new THREE.MeshLambertMaterial({ color: 0x2c3036 });
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  scene.add(roadMesh);
 
-        let porsche = null;
+  // 縁石生成
+  const curbGeo = new THREE.BufferGeometry();
+  curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbVerts, 3));
+  curbGeo.setAttribute('color', new THREE.Float32BufferAttribute(curbColors, 3));
+  curbGeo.setIndex(indices);
+  const curbMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+  scene.add(new THREE.Mesh(curbGeo, curbMat));
 
-        const loader = new THREE.GLTFLoader();
-        loader.setMeshoptDecoder(window.MeshoptDecoder);
+  // スタート／フィニッシュライン
+  const startLineGeo = new THREE.PlaneGeometry(3, trackWidth);
+  const startLineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const startLine = new THREE.Mesh(startLineGeo, startLineMat);
+  startLine.rotation.x = -Math.PI / 2;
+  startLine.position.set(0, 0.07, -220);
+  scene.add(startLine);
 
-        loader.load(
-            './911GT3R.glb',
-            function (gltf) {
-                porsche = gltf.scene;
-                porsche.position.set(0, 0, 0);
-                porsche.rotation.y = -Math.PI / 2;
-                scene.add(porsche);
+  // 距離看板・背景オブジェクト（速度感の目安）
+  const treeMat = new THREE.MeshLambertMaterial({ color: 0x22441e });
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a3525 });
+  for (let i = 0; i < 90; i++) {
+    const tx = (Math.random() - 0.5) * 1100;
+    const tz = (Math.random() - 0.5) * 1100;
+    // コース上には木を生やさない
+    let nearTrack = false;
+    for (const p of trackSamplePoints) {
+      if (Math.hypot(tx - p.x, tz - p.z) < trackWidth + 12) { nearTrack = true; break; }
+    }
+    if (!nearTrack) {
+      const tree = new THREE.Group();
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(5 + Math.random()*3, 14, 6), treeMat);
+      crown.position.y = 9;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1, 4, 5), trunkMat);
+      trunk.position.y = 2;
+      tree.add(crown, trunk);
+      tree.position.set(tx, 0, tz);
+      scene.add(tree);
+    }
+  }
+}
+buildTrackMesh();
 
-                const loadingScreen = document.getElementById('loading');
-                if (loadingScreen) loadingScreen.style.display = 'none';
-            },
-            undefined,
-            function (error) {
-                console.error('読み込み中にエラーが発生しました:', error);
-            }
-        );
+// --- 3. GT3風 3D車両モデルの構築 ---
+const carGroup = new THREE.Group();
+const bodyGroup = new THREE.Group(); // サスペンションのロール・ピッチ（傾き）表現用
+carGroup.add(bodyGroup);
 
-        // 🛣️ 修正: ライトの影響を受けるMeshStandardMaterialを採用し、Y座標の隙間を確実に空けてZファイティング（チカチカ）を100%防止
-        const roadGeo = new THREE.PlaneGeometry(15, 25000);
-        const roadMat = new THREE.MeshStandardMaterial({ 
-            color: 0x222222, 
-            roughness: 0.8, 
-            metalness: 0.1 
-        });
-        const road = new THREE.Mesh(roadGeo, roadMat);
-        road.rotation.x = -Math.PI / 2;
-        road.position.set(0, 0.0, 0); // 道路の基準高さを0.0に設定
-        scene.add(road);
+// シャーシ（ロー＆ワイドなGTボディ）
+const chassisMat = new THREE.MeshPhongMaterial({ color: 0xe60012, shininess: 90 });
+const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 4.5), chassisMat);
+chassis.position.y = 0.65;
+chassis.castShadow = true;
+bodyGroup.add(chassis);
 
-        const groundGeo = new THREE.PlaneGeometry(2000, 25000);
-        const groundMat = new THREE.MeshStandardMaterial({ 
-            color: 0x2d5a27, 
-            roughness: 0.9, 
-            metalness: 0.0 
-        });
-        const ground = new THREE.Mesh(groundGeo, groundMat);
-        ground.rotation.x = -Math.PI / 2;
-        ground.position.set(0, -0.05, 0); // 芝生を道路より完全に5cm下げることで干渉を防ぐ
-        scene.add(ground);
+// キャビン（ガラス部分）
+const cabinMat = new THREE.MeshPhongMaterial({ color: 0x11151c, shininess: 120 });
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.55, 2.2), cabinMat);
+cabin.position.set(0, 1.15, -0.15);
+cabin.castShadow = true;
+bodyGroup.add(cabin);
 
-        for (let i = -500; i < 500; i++) {
-            const lineGeo = new THREE.PlaneGeometry(0.3, 8);
-            const lineMat = new THREE.MeshStandardMaterial({ 
-                color: 0xeeeeee, 
-                roughness: 0.7 
-            });
-            const line = new THREE.Mesh(lineGeo, lineMat);
-            line.rotation.x = -Math.PI / 2;
-            line.position.set(0, 0.01, i * 25); // 白線を道路の1cm上に浮かせることで干渉を防ぐ
-            scene.add(line);
-        }
+// 大型GTリアウイング
+const wingMat = new THREE.MeshLambertMaterial({ color: 0x181818 });
+const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 0.45), wingMat);
+wingBlade.position.set(0, 1.38, -2.05);
+const wingStayL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.25), wingMat);
+wingStayL.position.set(-0.65, 1.15, -2.0);
+const wingStayR = wingStayL.clone();
+wingStayR.position.x = 0.65;
+bodyGroup.add(wingBlade, wingStayL, wingStayR);
 
-        const speedElement = document.getElementById('speed');
+// ブレーキランプ（発光）
+const tailLightMat = new THREE.MeshBasicMaterial({ color: 0x550000 });
+const tailLightL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.08), tailLightMat);
+tailLightL.position.set(-0.65, 0.78, -2.26);
+const tailLightR = tailLightL.clone();
+tailLightR.position.x = 0.65;
+bodyGroup.add(tailLightL, tailLightR);
 
-        function animate() {
-            requestAnimationFrame(animate);
+// 4輪タイヤ（前輪はステアリング連動）
+const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.32, 16);
+wheelGeo.rotateZ(Math.PI / 2);
+const wheelMat = new THREE.MeshLambertMaterial({ color: 0x151515 });
 
-            if (controls.accel) {
-                carSpeed += ACCEL;
-                if (carSpeed > MAX_SPEED) carSpeed = MAX_SPEED;
-            } else if (controls.brake) {
-                carSpeed -= BRAKE;
-                if (carSpeed < -MAX_SPEED * 0.3) carSpeed = -MAX_SPEED * 0.3;
-            } else {
-                if (carSpeed > 0) carSpeed = Math.max(0, carSpeed - FRICTION);
-                if (carSpeed < 0) carSpeed = Math.min(0, carSpeed + FRICTION);
-            }
+const frontLeftPivot = new THREE.Group();
+frontLeftPivot.position.set(-1.05, 0.38, 1.45);
+const wheelFL = new THREE.Mesh(wheelGeo, wheelMat);
+frontLeftPivot.add(wheelFL);
 
-            if (Math.abs(carSpeed) > 0.01) {
-                const turnFactor = carSpeed > 0 ? 1 : -1;
-                if (controls.left) carAngle += TURN_SPEED * turnFactor * (Math.abs(carSpeed) / MAX_SPEED + 0.3);
-                if (controls.right) carAngle -= TURN_SPEED * turnFactor * (Math.abs(carSpeed) / MAX_SPEED + 0.3);
-            }
+const frontRightPivot = new THREE.Group();
+frontRightPivot.position.set(1.05, 0.38, 1.45);
+const wheelFR = new THREE.Mesh(wheelGeo, wheelMat);
+frontRightPivot.add(wheelFR);
 
-            if (porsche) {
-                porsche.rotation.y = carAngle - Math.PI / 2;
-                porsche.position.x += Math.sin(carAngle) * carSpeed;
-                porsche.position.z += Math.cos(carAngle) * carSpeed;
+const wheelRL = new THREE.Mesh(wheelGeo, wheelMat);
+wheelRL.position.set(-1.05, 0.38, -1.45);
+const wheelRR = new THREE.Mesh(wheelGeo, wheelMat);
+wheelRR.position.set(1.05, 0.38, -1.45);
 
-                const radius = 6.5;
-                camera.position.x = porsche.position.x + Math.sin(camAngleX) * radius;
-                camera.position.y = porsche.position.y + camAngleY;
-                camera.position.z = porsche.position.z + Math.cos(camAngleX) * radius;
-                camera.lookAt(porsche.position);
-            }
+carGroup.add(frontLeftPivot, frontRightPivot, wheelRL, wheelRR);
+scene.add(carGroup);
 
-            speedElement.innerText = Math.round(Math.abs(carSpeed) * 350);
+// --- 4. コントロール入力処理 ---
+const input = { left: false, right: false, gas: false, brake: false };
+function bindButton(id, key) {
+  const el = document.getElementById(id);
+  const start = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+  const end = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+  el.addEventListener('touchstart', start, { passive: false });
+  el.addEventListener('touchend', end, { passive: false });
+  el.addEventListener('mousedown', start);
+  el.addEventListener('mouseup', end);
+  el.addEventListener('mouseleave', end);
+}
+bindButton('btnLeft', 'left');
+bindButton('btnRight', 'right');
+bindButton('btnGas', 'gas');
+bindButton('btnBrake', 'brake');
 
-            renderer.render(scene, camera);
-        }
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+  if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+  if (e.key === 'ArrowUp' || e.key === 'w') input.gas = true;
+  if (e.key === 'ArrowDown' || e.key === 's') input.brake = true;
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+  if (e.key === 'ArrowUp' || e.key === 'w') input.gas = false;
+  if (e.key === 'ArrowDown' || e.key === 's') input.brake = false;
+});
 
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
+// --- 5. リアル車両物理エンジン（3D空間版） ---
+const car = {
+  x: 0, z: -220,          // 初期位置（スタートライン）
+  vx: 0, vz: 0,           // ワールド速度 (m/s)
+  heading: Math.PI / 2,   // 進行方位角（+X方向向き）
+  angularVel: 0,
+  steerAngle: 0,
+  maxSteer: 0.48,
+  wheelBase: 2.9,         // 実車準拠ホイールベース (m)
+  mass: 1320,             // GT3マシン想定車重 (kg)
+  engineForce: 10500,     // 駆動力 (N)
+  brakeForce: 16500,      // ブレーキ制動力 (N)
+  dragCoeff: 0.55,        // 空力抵抗
+  rollingRes: 220,
+  baseGrip: 7.2,
+  weightTransfer: 0,      // 前後荷重移動
+  lateralG: 0             // 横G（車体ロール計算用）
+};
 
-        animate();
+// コース内外判定（3Dサンプル点との距離）
+function isOnAsphalt(x, z) {
+  let minD = Infinity;
+  for (let i = 0; i < trackSamplePoints.length; i += 2) {
+    const p = trackSamplePoints[i];
+    const d = (x - p.x) ** 2 + (z - p.z) ** 2;
+    if (d < minD) minD = d;
+  }
+  return Math.sqrt(minD) <= (trackWidth / 2 + 1.2);
+}
 
-    </script>
+// ラップタイム計測
+let lapStartTime = performance.now();
+let bestLap = null;
+let passedHalfway = false;
+function formatTime(ms) {
+  const totalSec = ms / 1000;
+  const min = Math.floor(totalSec / 60);
+  const sec = Math.floor(totalSec % 60);
+  const hundredths = Math.floor((ms % 1000) / 10);
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+}
+
+// カメラ追従用スムーズ座標
+const camPos = new THREE.Vector3(-12, 5, -220);
+const camLookAt = new THREE.Vector3(10, 1, -220);
+
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  // 1. 車速に応じたステアリング舵角制限
+  const speed = Math.hypot(car.vx, car.vz);
+  const speedSteerLimit = Math.max(0.28, 1 - (speed / 95));
+  // 注意: 3D右手系での左右旋回方向
+  const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const targetSteer = steerInput * car.maxSteer * speedSteerLimit;
+  car.steerAngle += (targetSteer - car.steerAngle) * 11 * dt;
+
+  // 2. 車体ローカル座標への速度分解（Forward: 前進, Lateral: 横滑り）
+  const sinH = Math.sin(car.heading);
+  const cosH = Math.cos(car.heading);
+  let forwardSpeed = car.vx * sinH + car.vz * cosH;
+  let lateralSpeed = car.vx * cosH - car.vz * sinH;
+
+  // 3. 路面μ判定（アスファルト vs 芝生）
+  const onRoad = isOnAsphalt(car.x, car.z);
+  const surfaceGrip = onRoad ? car.baseGrip : car.baseGrip * 0.42;
+  const surfaceDrag = onRoad ? 1.0 : 5.5;
+
+  // 4. 加減速と前後荷重移動（ピッチング）
+  let driveForce = 0;
+  let targetWeight = 0;
+
+  if (input.gas) {
+    driveForce += car.engineForce;
+    targetWeight = 0.28; // リア荷重（スクワット）
+  }
+  if (input.brake) {
+    if (forwardSpeed > 1.0) {
+      driveForce -= car.brakeForce;
+      targetWeight = -0.38; // フロント荷重（ノーズダイブ→旋回力UP）
+    } else {
+      driveForce -= car.engineForce * 0.35; // リバースギア
+    }
+  }
+  car.weightTransfer += (targetWeight - car.weightTransfer) * 9 * dt;
+
+  // 空気抵抗・転がり抵抗
+  const drag = car.dragCoeff * forwardSpeed * Math.abs(forwardSpeed) * surfaceDrag;
+  const rolling = car.rollingRes * Math.sign(forwardSpeed) * surfaceDrag;
+  forwardSpeed += ((driveForce - drag - rolling) / car.mass) * dt;
+
+  // 5. コーナリング＆タイヤ横グリップ
+  const frontGripFactor = 1.0 - car.weightTransfer;
+  const turnRadius = car.wheelBase / Math.sin(car.steerAngle || 0.0001);
+  const targetAngVel = (Math.abs(car.steerAngle) > 0.001)
+    ? (forwardSpeed / turnRadius) * frontGripFactor
+    : 0;
+
+  const slipGrip = Math.min(1.0, surfaceGrip / (1 + Math.abs(lateralSpeed) * 0.12));
+  car.angularVel += (targetAngVel - car.angularVel) * (surfaceGrip * 1.5) * dt;
+  car.heading += car.angularVel * dt;
+
+  // 横滑り減衰
+  lateralSpeed -= lateralSpeed * surfaceGrip * slipGrip * dt;
+  car.lateralG = (forwardSpeed * car.angularVel) / 9.8;
+
+  // 6. ワールド座標更新
+  const nSin = Math.sin(car.heading);
+  const nCos = Math.cos(car.heading);
+  car.vx = forwardSpeed * nSin + lateralSpeed * nCos;
+  car.vz = forwardSpeed * nCos - lateralSpeed * nSin;
+  car.x += car.vx * dt;
+  car.z += car.vz * dt;
+
+  // 7. 3D車両メッシュへの反映（サスペンションのロール＆ピッチアニメーション）
+  carGroup.position.set(car.x, 0, car.z);
+  carGroup.rotation.y = car.heading;
+
+  // 加減速による車体の前傾・後傾（ピッチ）とコーナリングの傾き（ロール）
+  bodyGroup.rotation.x = -car.weightTransfer * 0.09;
+  bodyGroup.rotation.z = THREE.MathUtils.clamp(car.lateralG * 0.035, -0.09, 0.09);
+
+  // 前輪の切れ角とタイヤ回転アニメーション
+  frontLeftPivot.rotation.y = car.steerAngle;
+  frontRightPivot.rotation.y = car.steerAngle;
+  const wheelSpin = (forwardSpeed * dt) / 0.38;
+  wheelFL.rotation.x += wheelSpin;
+  wheelFR.rotation.x += wheelSpin;
+  wheelRL.rotation.x += wheelSpin;
+  wheelRR.rotation.x += wheelSpin;
+
+  // ブレーキランプ点灯
+  tailLightMat.color.setHex(input.brake ? 0xff1111 : 0x550000);
+
+  // 8. グランツーリスモ風チェイスカメラ（車両追尾＋スピード感演出）
+  const kmh = Math.abs(forwardSpeed) * 3.6;
+  // 速度が上がると視野角(FOV)が少し広がりスピード感を強調
+  camera.fov = 58 + Math.min(18, kmh * 0.075);
+  camera.updateProjectionMatrix();
+
+  // 車両の真後ろ（少し上空）の理想位置を計算
+  const chaseDist = 7.2 + Math.min(1.5, kmh * 0.006);
+  const chaseHeight = 2.65;
+  const idealCamX = car.x - nSin * chaseDist;
+  const idealCamZ = car.z - nCos * chaseDist;
+
+  // カメラがバネのように滑らかに追従（ドリフト時に車体の横顔が少し見える演出）
+  camPos.x += (idealCamX - camPos.x) * 9.5 * dt;
+  camPos.y += (chaseHeight - camPos.y) * 9.5 * dt;
+  camPos.z += (idealCamZ - camPos.z) * 9.5 * dt;
+  camera.position.copy(camPos);
+
+  // 視線は車両の少し前方を見る
+  const lookTargetX = car.x + nSin * 8;
+  const lookTargetZ = car.z + nCos * 8;
+  camLookAt.x += (lookTargetX - camLookAt.x) * 14 * dt;
+  camLookAt.y = 1.2;
+  camLookAt.z += (lookTargetZ - camLookAt.z) * 14 * dt;
+  camera.lookAt(camLookAt);
+
+  // 太陽光も車と一緒に移動させて影を常に鮮明に保つ
+  dirLight.position.set(car.x + 80, 160, car.z + 60);
+  dirLight.target = carGroup;
+
+  // 9. ラップ計測 & HUD更新
+  if (car.z > 200) passedHalfway = true;
+  if (passedHalfway && car.z < -180 && car.x > -20 && car.x < 20) {
+    const lapDuration = now - lapStartTime;
+    if (!bestLap || lapDuration < bestLap) {
+      bestLap = lapDuration;
+      document.getElementById('bestTime').textContent = formatTime(bestLap);
+    }
+    lapStartTime = now;
+    passedHalfway = false;
+  }
+
+  const displayKmh = Math.round(kmh);
+  document.getElementById('speed').textContent = displayKmh;
+  const gear = forwardSpeed < -1 ? 'R' : Math.min(6, Math.max(1, Math.floor(displayKmh / 45) + 1));
+  document.getElementById('gear').textContent = gear;
+  const rpm = Math.min(8800, 1200 + ((displayKmh % 45) / 45) * 7000 + (displayKmh > 225 ? (displayKmh - 225) * 35 : 0));
+  document.getElementById('rpm').textContent = Math.round(rpm);
+  document.getElementById('lapTime').textContent = formatTime(now - lapStartTime);
+
+  const gripEl = document.getElementById('gripStatus');
+  if (!onRoad) {
+    gripEl.textContent = 'GRASS (LOW GRIP)'; gripEl.style.color = '#e67e22';
+  } else if (Math.abs(lateralSpeed) > 4.5) {
+    gripEl.textContent = 'SLIPPING!'; gripEl.style.color = '#e74c3c';
+  } else if (car.weightTransfer < -0.15) {
+    gripEl.textContent = 'FRONT LOAD'; gripEl.style.color = '#3498db';
+  } else {
+    gripEl.textContent = 'OPTIMAL'; gripEl.style.color = '#2ecc71';
+  }
+
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(animate);
+</script>
 </body>
 </html>
